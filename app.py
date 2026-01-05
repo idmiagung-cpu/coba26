@@ -43,7 +43,10 @@ st.divider()
 # =====================================================
 st.sidebar.header("⚙️ Pengaturan")
 
-uploaded_file = st.sidebar.file_uploader("Upload Dataset CSV", type=["csv"])
+uploaded_file = st.sidebar.file_uploader(
+    "Upload Dataset CSV",
+    type=["csv"]
+)
 
 K = st.sidebar.slider(
     "Jumlah Cluster (K)",
@@ -56,7 +59,7 @@ K = st.sidebar.slider(
 MAX_ITER = 100
 
 if st.session_state.locked:
-    st.sidebar.warning("🔒 Hasil klaster sudah dikunci")
+    st.sidebar.warning("🔒 Hasil klaster telah dikunci")
 
 # =====================================================
 # FUNGSI K-MEANS
@@ -80,16 +83,14 @@ def assign_clusters(data, centroids):
 def compute_centroids(clusters, dim):
     centroids = []
     for cluster in clusters:
-        if not cluster:
-            centroids.append([0] * dim)
-        else:
-            centroids.append(
-                [sum(p[1][i] for p in cluster) / len(cluster) for i in range(dim)]
-            )
+        centroids.append(
+            [sum(p[1][i] for p in cluster) / len(cluster) for i in range(dim)]
+            if cluster else [0] * dim
+        )
     return centroids
 
 # =====================================================
-# FUNGSI ANALISIS
+# KATEGORI & DESKRIPSI
 # =====================================================
 def kategori_kerentanan(skor):
     if skor >= 0.60:
@@ -103,70 +104,83 @@ def kategori_kerentanan(skor):
 
 def deskripsi_cluster(skor):
     if skor >= 0.60:
-        return {
-            "Karakteristik": "• Pendidikan rendah\n• Ekonomi sangat lemah",
-            "Tingkat Kerentanan": f"{skor:.2f} → Sangat Tinggi",
-            "Penyebab": "Faktor ekonomi & pendidikan orang tua",
-            "Solusi": "Bantuan sosial, beasiswa, pendampingan intensif"
-        }
+        tingkat = "Sangat Tinggi (Sangat Rentan)"
     elif skor >= 0.40:
-        return {
-            "Karakteristik": "• Ekonomi rentan\n• Pendidikan rendah",
-            "Tingkat Kerentanan": f"{skor:.2f} → Tinggi",
-            "Penyebab": "Pendapatan tidak stabil",
-            "Solusi": "Subsidi pendidikan & monitoring"
-        }
+        tingkat = "Tinggi (Rentan)"
     elif skor >= 0.30:
-        return {
-            "Karakteristik": "• Ekonomi cukup\n• Motivasi belajar lemah",
-            "Tingkat Kerentanan": f"{skor:.2f} → Rendah",
-            "Penyebab": "Kurang pendampingan keluarga",
-            "Solusi": "Bimbingan & motivasi pendidikan"
-        }
+        tingkat = "Rendah (Sedikit Lebih Baik)"
     else:
-        return {
-            "Karakteristik": "• Kondisi relatif stabil",
-            "Tingkat Kerentanan": f"{skor:.2f} → Sangat Rendah",
-            "Penyebab": "Lingkungan belajar",
-            "Solusi": "Monitoring berkala"
-        }
+        tingkat = "Sangat Rendah (Lebih Baik)"
+
+    return {
+        "Karakteristik": """
+• Pendidikan orang tua rendah
+• Pekerjaan tidak stabil
+• Penghasilan rendah
+• Jumlah tanggungan relatif besar
+• Kondisi rumah kurang layak
+""",
+        "Tingkat": f"Skor Kerentanan {skor:.2f} → {tingkat}",
+        "Solusi": """
+• Bantuan sosial dan beasiswa pendidikan
+• Pendampingan keluarga
+• Monitoring sekolah secara berkala
+• Program pemberdayaan ekonomi keluarga
+"""
+    }
 
 # =====================================================
-# LOAD DATASET & K-MEANS
+# LOAD DATASET & PROSES K-MEANS
 # =====================================================
 if uploaded_file is not None:
-    df_raw = pd.read_csv(uploaded_file, header=None)
+    try:
+        df_raw = pd.read_csv(uploaded_file, header=None)
+    except:
+        st.error("❌ Gagal membaca file CSV")
+        st.stop()
 
-    dataset = df_raw.astype(float).values.tolist()
+    dataset = []
+    for _, row in df_raw.iterrows():
+        try:
+            dataset.append([float(x) for x in row.tolist()])
+        except:
+            continue
+
+    if len(dataset) == 0:
+        st.error("❌ Dataset tidak valid")
+        st.stop()
+
     dim = len(dataset[0])
+    dataset = [row for row in dataset if len(row) == dim]
     df = pd.DataFrame(dataset)
 
     st.success(f"📁 Dataset dimuat: {len(df)} data, {dim} variabel")
 
-    if not st.session_state.locked and st.button("🚀 Proses K-Means"):
-        random.seed(42)
-        centroids = init_centroids(dataset, K)
+    if not st.session_state.locked:
+        if st.button("🚀 Proses K-Means"):
+            random.seed(42)
+            centroids = init_centroids(dataset, K)
 
-        for _ in range(MAX_ITER):
-            clusters, labels = assign_clusters(dataset, centroids)
-            new_centroids = compute_centroids(clusters, dim)
-            if centroids == new_centroids:
-                break
-            centroids = new_centroids
+            for _ in range(MAX_ITER):
+                clusters, labels = assign_clusters(dataset, centroids)
+                new_centroids = compute_centroids(clusters, dim)
+                if centroids == new_centroids:
+                    break
+                centroids = new_centroids
 
-        pca = PCA(n_components=2)
-        data_2d = pca.fit_transform(dataset)
-        centroids_2d = pca.transform(centroids)
+            pca = PCA(n_components=2)
+            data_2d = pca.fit_transform(dataset)
+            centroids_2d = pca.transform(centroids)
 
-        st.session_state.df = df
-        st.session_state.labels = labels
-        st.session_state.clusters = clusters
-        st.session_state.centroids = centroids
-        st.session_state.data_2d = data_2d
-        st.session_state.centroids_2d = centroids_2d
-        st.session_state.locked = True
+            st.session_state.df = df
+            st.session_state.labels = labels
+            st.session_state.clusters = clusters
+            st.session_state.centroids = centroids
+            st.session_state.data_2d = data_2d
+            st.session_state.centroids_2d = centroids_2d
+            st.session_state.locked = True
 
-        st.success("✅ Proses K-Means selesai dan hasil dikunci")
+            st.success("✅ Proses K-Means selesai dan dikunci")
 
 # =====================================================
 # TAMPILKAN HASIL
@@ -180,49 +194,81 @@ if st.session_state.locked:
     hasil = df.copy()
     hasil["Cluster"] = [l + 1 for l in labels]
 
+    hasil.columns = [
+        "Pendidikan_Ortu",
+        "Pekerjaan_Ortu",
+        "Penghasilan",
+        "Jumlah_Tanggungan",
+        "Kondisi_Rumah",
+        "Cluster"
+    ]
+
+    st.divider()
     st.subheader("🎯 Analisis Cluster")
 
-    cluster_idx = st.selectbox("Pilih Cluster", range(1, K + 1))
+    # Skor cluster
+    cluster_scores = []
+    for i in range(1, K + 1):
+        skor = hasil[hasil["Cluster"] == i].drop(columns=["Cluster"]).values.mean()
+        cluster_scores.append(skor)
+
+    fig, ax = plt.subplots()
+    ax.bar(range(1, K + 1), cluster_scores)
+    ax.set_xlabel("Cluster")
+    ax.set_ylabel("Skor Kerentanan")
+    ax.set_title("Skor Kerentanan Tiap Cluster")
+    st.pyplot(fig)
+
+    # Pilih cluster
+    cluster_idx = st.selectbox("Pilih Cluster:", range(1, K + 1))
     df_cluster = hasil[hasil["Cluster"] == cluster_idx]
 
     skor = df_cluster.drop(columns=["Cluster"]).values.mean()
-    kategori = kategori_kerentanan(skor)
-    deskripsi = deskripsi_cluster(skor)
+    info = deskripsi_cluster(skor)
 
     st.markdown(f"""
-**Jumlah Data** : {len(df_cluster)}  
-**Skor Rata-rata** : {skor:.2f}  
-**Kategori** : {kategori}
+### 📌 Ringkasan Cluster {cluster_idx}
+- Jumlah Data : **{len(df_cluster)}**
+- Skor Rata-rata : **{skor:.2f}**
+- Tingkat Kerentanan : **{kategori_kerentanan(skor)}**
 """)
 
-    # ===========================
-    # TABEL ANGGOTA CLUSTER FINAL
-    # ===========================
-    st.subheader("📋 Anggota Cluster (Lengkap)")
-
-    st.dataframe(
-        df_cluster.reset_index(drop=True),
-        use_container_width=True,
-        height=500
-    )
-
-    # ===========================
     # PCA
-    # ===========================
-    fig, ax = plt.subplots()
+    fig_pca, ax_pca = plt.subplots()
     for i in range(K):
         pts = data_2d[[j for j in range(len(labels)) if labels[j] == i]]
-        ax.scatter(pts[:, 0], pts[:, 1], alpha=0.3, label=f"Cluster {i+1}")
-
-    ax.scatter(
+        ax_pca.scatter(pts[:, 0], pts[:, 1], alpha=0.3)
+    ax_pca.scatter(
         centroids_2d[:, 0],
         centroids_2d[:, 1],
         marker="*",
         s=300,
-        c="black",
-        label="Centroid"
+        c="black"
     )
-    ax.legend()
-    st.pyplot(fig)
+    ax_pca.set_title("PCA Scatter Plot")
+    st.pyplot(fig_pca)
 
-    st.success("✅ Semua anggota cluster tampil penuh & konsisten dengan hasil penelitian")
+    # =========================
+    # TABEL ANGGOTA CLUSTER
+    # =========================
+    st.subheader("📋 Anggota Cluster (Lengkap)")
+
+    df_tampil = df_cluster.drop(columns=["Cluster"]).reset_index(drop=True)
+
+    st.dataframe(
+        df_tampil,
+        use_container_width=True,
+        height=400
+    )
+
+    # Deskripsi
+    st.subheader("🧬 Karakteristik Cluster")
+    st.markdown(info["Karakteristik"])
+
+    st.subheader("⚠️ Tingkat Kerentanan")
+    st.markdown(info["Tingkat"])
+
+    st.subheader("💡 Rekomendasi")
+    st.markdown(info["Solusi"])
+
+    st.success("✅ Analisis siap digunakan untuk pengambilan kebijakan")
